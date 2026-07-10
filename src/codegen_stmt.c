@@ -454,7 +454,7 @@ else {
     int ts = ++g_tmp;
     emit_indent(b, indent);
     buf_printf(b, "{ const char *_sys_%d[] = { ", ts);
-    for (int k = 0; k < argc; k++) { if (k > 0) buf_puts(b, ", "); emit_expr(c, argv[k], b); }
+    for (int k = 0; k < argc; k++) { if (k > 0) buf_puts(b, ", "); emit_str_expr(c, argv[k], b); }
     buf_printf(b, ", NULL }; sp_system_args(%d, _sys_%d); }\n", argc, ts);
     return 1;
   }

@@ -4105,7 +4105,7 @@ void emit_call(Compiler *c, int id, Buf *b) {
   if (recv < 0 && sp_streq(name, "system") && argc >= 1) {
     int ts = ++g_tmp;
     buf_printf(b, "({ const char *_sys_%d[] = { ", ts);
-    for (int k = 0; k < argc; k++) { if (k > 0) buf_puts(b, ", "); emit_expr(c, argv[k], b); }
+    for (int k = 0; k < argc; k++) { if (k > 0) buf_puts(b, ", "); emit_str_expr(c, argv[k], b); }
     buf_printf(b, ", NULL }; (mrb_bool)sp_system_args(%d, _sys_%d); })", argc, ts);
     return;
   }
