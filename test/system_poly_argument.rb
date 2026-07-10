@@ -1,6 +1,4 @@
-# Regression: a local variable whose static type widens to poly (a
-# reassignment to a different type) must still reach system()'s argv as a
-# real C string, not a boxed sp_RbVal that fails to compile as `const char *`.
+# system()'s argv must unbox a poly-typed argument to const char *.
 
 x = "literal-value"
 x = 1 if ARGV.length > 100
