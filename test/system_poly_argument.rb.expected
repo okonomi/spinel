@@ -1,1 +1,2 @@
-literal-value
+x
+TypeError: no implicit conversion of Integer into String

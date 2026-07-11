@@ -143,6 +143,27 @@ void emit_str_expr(Compiler *c, int node, Buf *b) {
   free(tmp.p);
 }
 
+/* Emit a `system(...)` argv element as `const char *`, matching
+   Kernel#system's implicit `to_str` argument conversion. Unlike
+   emit_str_expr's permissive sp_poly_to_s (any value stringifies via
+   #to_s), CRuby's `system` raises TypeError for a non-String argument
+   (e.g. an Integer) rather than converting it -- so a poly-typed argument
+   is checked at runtime and raised via sp_raise_no_str_conversion if it
+   isn't actually a String. A statically string-typed argument passes
+   through unchanged. */
+void emit_system_arg(Compiler *c, int node, Buf *b) {
+  if (comp_ntype(c, node) == TY_POLY) {
+    int tv = ++g_tmp;
+    emit_indent(g_pre, g_indent);
+    buf_printf(g_pre, "sp_RbVal _t%d = ", tv); emit_expr(c, node, g_pre); buf_puts(g_pre, ";\n");
+    emit_indent(g_pre, g_indent);
+    buf_printf(g_pre, "if (_t%d.tag != SP_TAG_STR) sp_raise_no_str_conversion(_t%d);\n", tv, tv);
+    buf_printf(b, "_t%d.v.s", tv);
+    return;
+  }
+  emit_str_expr(c, node, b);
+}
+
 /* A handful of builtins are typed TY_INT but return the SP_INT_NIL sentinel for
    their nil case (bsearch/bsearch_index find-miss, nonzero?/infinite? on the
    boundary, MatchData#begin/end of an unmatched optional group). Typed
