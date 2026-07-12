@@ -1,13 +1,20 @@
 # Spinel stub: optparse
 #
 # Minimal OptionParser implementation for Spinel compilation.
-# Supports the subset of OptionParser used by lrama:
-#   - .on(flag, desc) { |v| ... }  (2-4 args with block)
+# Supports the subset of OptionParser used by lrama and the in-tree tools:
+#   - .on(spec.., desc) { |v| ... }  (2-4 args with block)
+#     switch specs:  "-q", "--quiet"
+#     value specs:   "-o OUT", "--out OUT", "--out=OUT"
+#     a value option accepts "--out=x", "--out x" and "-o x" at parse time
 #   - .banner=
 #   - .separator(text)
 #   - .on_tail(text)
-#   - .parse!(argv)
+#   - .parse!(argv)  (matched options are consumed; operands stay in argv)
 #   - OptionParser::ParseError
+#
+# Unknown arguments are left in argv rather than raising (CRuby's
+# OptionParser raises InvalidOption); a value option whose value is
+# missing at the end of argv is consumed without calling its handler.
 
 class OptionParser
   class ParseError
@@ -42,20 +49,33 @@ class OptionParser
   def on_tail(text)
   end
 
-  def on(a1, a2, &block)
+  def on(a1, a2 = "", a3 = "", a4 = "", &block)
     short = ""
     long = ""
     has_value = false
-    if a1[0] == "-" && a1[1] == "-"
-      long = a1
-    else
-      short = a1
-    end
-    if a2[0] == "-" && a2[1] == "-"
-      long = a2
-    end
-    if long.include?("=")
-      has_value = true
+    specs = [a1, a2, a3, a4]
+    k = 0
+    while k < specs.length
+      s = specs[k]
+      if s.length >= 2 && s[0] == "-"
+        # a value placeholder ("--out=FILE" / "--out FILE" / "-o FILE")
+        # marks the option value-taking; only the flag itself is stored
+        eq = s.index("=")
+        sp = s.index(" ")
+        cut = eq
+        cut = sp if !cut || (sp && sp < cut)
+        flag = s
+        if cut
+          flag = s[0, cut]
+          has_value = true
+        end
+        if s[1] == "-"
+          long = flag
+        else
+          short = flag
+        end
+      end
+      k += 1
     end
     @short_flags.push(short)
     @long_flags.push(long)
@@ -71,32 +91,24 @@ class OptionParser
       matched = false
       j = 0
       while j < @handlers.length
-        sf = @short_flags[j]
-        lf = @long_flags[j]
-        ev = @expects_value[j]
-        if ev && lf != ""
-          # extract base flag name before "="
-          eq_pos = lf.index("=")
-          if eq_pos
-            base = lf[0, eq_pos]
-          else
-            base = lf
-          end
-          # --flag=VALUE form
-          if arg.length > base.length && arg[0, base.length] == base && arg[base.length] == "="
-            value = arg[(base.length + 1), (arg.length - base.length - 1)]
-            @handlers[j].call(value)
-            matched = true
-          # --flag VALUE form
-          elsif arg == base
-            i += 1
-            if i < argv.length
-              @handlers[j].call(argv[i])
+        if !matched
+          sf = @short_flags[j]
+          lf = @long_flags[j]
+          if @expects_value[j]
+            if (sf != "" && arg == sf) || (lf != "" && arg == lf)
+              # "-o VALUE" / "--flag VALUE" form
+              i += 1
+              if i < argv.length
+                @handlers[j].call(argv[i])
+              end
+              matched = true
+            elsif lf != "" && arg.length > lf.length && arg[0, lf.length] == lf && arg[lf.length] == "="
+              # "--flag=VALUE" form
+              value = arg[(lf.length + 1), (arg.length - lf.length - 1)]
+              @handlers[j].call(value)
+              matched = true
             end
-            matched = true
-          end
-        else
-          if arg == sf || arg == lf
+          elsif arg == sf || arg == lf
             @handlers[j].call(true)
             matched = true
           end

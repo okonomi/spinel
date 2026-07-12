@@ -11,6 +11,7 @@
 #   requires    non-relative `require`s spinel treats as native / no-op
 #   behavior    (opt) compiled output vs CRuby; needs `ruby` on PATH
 
+require "optparse"
 require_relative "tool_common"
 
 # Does this leg run, given --only / --skip?
@@ -44,33 +45,24 @@ def grep_kind(out, needle)
 end
 
 def main
-  only = []
-  skip = []
+  only_s = ""
+  skip_s = ""
   want_behavior = false
   quiet = false
-  src = ""
-  i = 0
-  while i < ARGV.length
-    a = ARGV[i]
-    if a == "--only"
-      i = i + 1
-      only = ARGV[i].split(",") if i < ARGV.length
-    elsif a == "--skip"
-      i = i + 1
-      skip = ARGV[i].split(",") if i < ARGV.length
-    elsif a == "--behavior"
-      want_behavior = true
-    elsif a == "--quiet"
-      quiet = true
-    elsif a == "-h" || a == "--help"
-      puts "usage: spinel-doctor [--only a,b] [--skip a,b] [--behavior] [--quiet] app.rb"
-      puts "  legs: build unsupported unresolved inference requires behavior"
-      exit(0)
-    else
-      src = a
-    end
-    i = i + 1
-  end
+  opt = OptionParser.new
+  opt.on("--only=LIST", "run only these legs (comma-separated)") { |v| only_s = v.to_s }
+  opt.on("--skip=LIST", "skip these legs (comma-separated)") { |v| skip_s = v.to_s }
+  opt.on("--behavior", "compare compiled output against CRuby") { want_behavior = true }
+  opt.on("--quiet", "hide the [ok] leg lines") { quiet = true }
+  opt.on("-h", "--help", "show this help") {
+    puts "usage: spinel-doctor [--only a,b] [--skip a,b] [--behavior] [--quiet] app.rb"
+    puts "  legs: build unsupported unresolved inference requires behavior"
+    exit(0)
+  }
+  opt.parse!(ARGV)
+  only = only_s.split(",")
+  skip = skip_s.split(",")
+  src = ARGV.length > 0 ? ARGV[0] : ""
   die("usage: spinel-doctor [options] app.rb", 2) if src.length == 0
   die("spinel-doctor: no such file: " + src, 2) if !File.exist?(src)
 

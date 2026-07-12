@@ -4,6 +4,8 @@
 #
 # Usage: spinel-flatten [-o OUT] app.rb
 
+require "optparse"
+require "set"
 require_relative "tool_common"
 
 # Extract the path from a `require_relative "x"` / `require_relative 'x'` line,
@@ -50,14 +52,14 @@ end
 # Resolve a require_relative target against the requiring file's directory,
 # adding ".rb" when absent.
 def resolve(from_file, target)
-  base = dir_name(from_file) + "/" + target
+  base = File.dirname(from_file) + "/" + target
   base = base + ".rb" if !base.end_with?(".rb")
   canonicalize(base)
 end
 
 def inline(real, out, seen)
-  seen.each { |p| return if p == real }
-  seen.push(real)
+  return if seen.include?(real)
+  seen.add(real)
   if !File.exist?(real)
     out.push("# spinel-flatten: missing file: " + real)
     return
@@ -76,28 +78,21 @@ def inline(real, out, seen)
 end
 
 def main
-  src = ""
   outfile = ""
-  i = 0
-  while i < ARGV.length
-    a = ARGV[i]
-    if a == "-o"
-      i = i + 1
-      outfile = ARGV[i] if i < ARGV.length
-    elsif a == "-h" || a == "--help"
-      puts "usage: spinel-flatten [-o OUT] app.rb"
-      puts "  inline the require_relative graph of app.rb into one file"
-      exit(0)
-    else
-      src = a
-    end
-    i = i + 1
-  end
+  opt = OptionParser.new
+  opt.on("-o OUT", "write the flattened program to OUT (default: stdout)") { |v| outfile = v.to_s }
+  opt.on("-h", "--help", "show this help") {
+    puts "usage: spinel-flatten [-o OUT] app.rb"
+    puts "  inline the require_relative graph of app.rb into one file"
+    exit(0)
+  }
+  opt.parse!(ARGV)
+  src = ARGV.length > 0 ? ARGV[0] : ""
   die("usage: spinel-flatten [-o OUT] app.rb", 2) if src.length == 0
   die("spinel-flatten: no such file: " + src, 2) if !File.exist?(src)
 
   out = []
-  seen = []
+  seen = Set.new
   inline(src, out, seen)
   text = out.join("\n") + "\n"
   if outfile.length > 0

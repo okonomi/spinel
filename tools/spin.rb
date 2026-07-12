@@ -2,6 +2,8 @@
 # path dependencies only, no network, no lockfile). Usage: docs/spin.md;
 # design record: docs/internals/spin.md.
 
+require "json"
+require "optparse"
 require_relative "spin/toml"
 
 $spin_hasher = ""   # memoized content-hasher command (native_hasher)
@@ -1021,18 +1023,6 @@ def lock_from_records(prj)
   puts "locked " + prj.dep_paths.length.to_s + " package(s)"
 end
 
-def jq_str(s)
-  out = ""
-  s.split("").each do |ch|
-    if ch == "\\" || ch == "\""
-      out += "\\" + ch
-    else
-      out += ch
-    end
-  end
-  "\"" + out + "\""
-end
-
 def cmd_list(prj, json)
   if json
     out = "["
@@ -1043,8 +1033,8 @@ def cmd_list(prj, json)
       src = f[3] == "path" ? f[4] : f[4].split("\x01")[0]
       out += "," unless first
       first = false
-      out += "{\"name\":" + jq_str(f[0]) + ",\"version\":" + jq_str(f[2]) +
-             ",\"kind\":" + jq_str(f[3]) + ",\"source\":" + jq_str(src) + "}"
+      out += "{\"name\":" + JSON.generate(f[0]) + ",\"version\":" + JSON.generate(f[2]) +
+             ",\"kind\":" + JSON.generate(f[3]) + ",\"source\":" + JSON.generate(src) + "}"
     end
     puts out + "]"
   else
@@ -1067,7 +1057,7 @@ end
 def tree_walk(prj, name, dir, version, indent, seen, json)
   out = ""
   if json
-    out = "{\"name\":" + jq_str(name) + ",\"version\":" + jq_str(version) + ",\"deps\":["
+    out = "{\"name\":" + JSON.generate(name) + ",\"version\":" + JSON.generate(version) + ",\"deps\":["
   else
     puts indent + name + " " + version
   end
@@ -1382,12 +1372,7 @@ end
 # --- main --------------------------------------------------------------------
 
 cmd = ARGV.empty? ? "" : ARGV[0]
-rest = []
-i = 1
-while i < ARGV.length
-  rest.push(ARGV[i])
-  i += 1
-end
+rest = ARGV.length > 1 ? ARGV[1..-1] : []
 
 case cmd
 when "new"
@@ -1399,36 +1384,20 @@ when "init"
 when "add"
   root = find_root(Dir.pwd)
   spin_die("no spin.toml found") if root == ""
-  nm = ""
   url = ""
   ref = ""
   pth = ""
   cons = ""
   feats = ""
-  i2 = 0
-  while i2 < rest.length
-    a = rest[i2]
-    if a == "--git"
-      i2 += 1
-      url = rest[i2].to_s
-    elsif a == "--ref"
-      i2 += 1
-      ref = rest[i2].to_s
-    elsif a == "--path"
-      i2 += 1
-      pth = rest[i2].to_s
-    elsif a == "--version"
-      i2 += 1
-      cons = rest[i2].to_s
-    elsif a == "--features"
-      i2 += 1
-      feats = rest[i2].to_s
-    elsif !a.start_with?("--") && nm == ""
-      nm = a
-    end
-    i2 += 1
-  end
-  cmd_add(root, nm, url, ref, pth, cons, feats)
+  opt = OptionParser.new
+  opt.on("--git=URL", "add from a git repository") { |v| url = v.to_s }
+  opt.on("--ref=R", "pin the git branch/tag/SHA") { |v| ref = v.to_s }
+  opt.on("--path=DIR", "add from a local directory") { |v| pth = v.to_s }
+  opt.on("--version=C", "index version constraint") { |v| cons = v.to_s }
+  opt.on("--features=A,B", "enable these features of the dependency") { |v| feats = v.to_s }
+  opt.parse!(rest)
+  names = rest.reject { |a| a.start_with?("--") }
+  cmd_add(root, names.empty? ? "" : names[0], url, ref, pth, cons, feats)
 when "remove"
   root = find_root(Dir.pwd)
   spin_die("no spin.toml found") if root == ""
@@ -1447,37 +1416,25 @@ when "install"
   spin_die("no spin.toml found") if root == ""
   prj = Project.new(root)
   pfx = ""
-  names = []
-  i4 = 0
-  while i4 < rest.length
-    a4 = rest[i4]
-    if a4 == "--prefix"
-      i4 += 1
-      pfx = rest[i4].to_s
-    elsif !a4.start_with?("--")
-      names.push(a4)
-    end
-    i4 += 1
-  end
-  cmd_install(prj, names, pfx, rest.include?("--uninstall"))
+  uninstall = false
+  opt = OptionParser.new
+  opt.on("--prefix=DIR", "install into DIR instead of ~/.local/bin") { |v| pfx = v.to_s }
+  opt.on("--uninstall", "remove the installed executables") { uninstall = true }
+  opt.parse!(rest)
+  names = rest.reject { |a| a.start_with?("--") }
+  cmd_install(prj, names, pfx, uninstall)
 when "publish"
   root = find_root(Dir.pwd)
   spin_die("no spin.toml found") if root == ""
   rp = ""
   rf = ""
-  i3 = 0
-  while i3 < rest.length
-    a3 = rest[i3]
-    if a3 == "--repo"
-      i3 += 1
-      rp = rest[i3].to_s
-    elsif a3 == "--ref"
-      i3 += 1
-      rf = rest[i3].to_s
-    end
-    i3 += 1
-  end
-  cmd_publish(root, rp, rf, rest.include?("--direct"))
+  direct = false
+  opt = OptionParser.new
+  opt.on("--repo=URL", "publish this repo URL (default: the origin remote)") { |v| rp = v.to_s }
+  opt.on("--ref=R", "publish this commit (default: HEAD)") { |v| rf = v.to_s }
+  opt.on("--direct", "push straight to the index (needs write access)") { direct = true }
+  opt.parse!(rest)
+  cmd_publish(root, rp, rf, direct)
 when "list", "tree"
   root = find_root(Dir.pwd)
   spin_die("no spin.toml found") if root == ""

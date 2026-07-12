@@ -35,25 +35,12 @@ def have_cmd(name)
   `command -v #{name} 2>/dev/null`.strip.length > 0
 end
 
-# The last path component of `path`.
-def base_name(path)
-  parts = path.split("/")
-  parts[parts.length - 1]
-end
-
-# The directory of `path` ("." when there is no slash).
-def dir_name(path)
-  parts = path.split("/")
-  return "." if parts.length < 2
-  parts[0, parts.length - 1].join("/")
-end
-
 # A scratch path under TMPDIR (or /tmp), tagged by the tool and source name so
 # concurrent runs on different sources don't collide.
 def tmp_path(tag, src, ext)
   d = ENV["TMPDIR"]
   d = "/tmp" if !d || d.length == 0
-  d + "/spinel-" + tag + "-" + base_name(src) + ext
+  d + "/spinel-" + tag + "-" + File.basename(src) + ext
 end
 
 # Print to stderr and exit with `code`.

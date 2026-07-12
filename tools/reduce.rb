@@ -15,6 +15,7 @@
 # Tip: flatten multi-file programs first (spinel-flatten) so reduce has one
 # input to shrink.
 
+require "optparse"
 require_relative "tool_common"
 
 # Is the candidate (an array of source lines) still interesting?
@@ -132,7 +133,7 @@ def shrink_ints(lines, src, tmp, sp, oracle, ocmd)
       e = stops[si]
       orig = line[b, e - b].delete("_").to_i
       if orig != 0
-        label = base_name(src) + ":" + (idx + 1).to_s
+        label = File.basename(src) + ":" + (idx + 1).to_s
         if try_int(lines, idx, b, e, 0, tmp, sp, oracle, ocmd)
           line = line[0, b] + "0" + line[e, line.length - e]
           lines[idx] = line
@@ -166,29 +167,17 @@ def main
   ocmd = ""
   shrink = false
   outfile = ""
-  src = ""
-  i = 0
-  while i < ARGV.length
-    a = ARGV[i]
-    if a == "--oracle"
-      i = i + 1
-      oracle = ARGV[i] if i < ARGV.length
-    elsif a == "--oracle-cmd"
-      i = i + 1
-      ocmd = ARGV[i] if i < ARGV.length
-    elsif a == "--shrink-ints"
-      shrink = true
-    elsif a == "-o"
-      i = i + 1
-      outfile = ARGV[i] if i < ARGV.length
-    elsif a == "-h" || a == "--help"
-      puts "usage: spinel-reduce [--oracle build|unsupported|unresolved] [--oracle-cmd 'CMD {}'] [--shrink-ints] [-o OUT] app.rb"
-      exit(0)
-    else
-      src = a
-    end
-    i = i + 1
-  end
+  opt = OptionParser.new
+  opt.on("--oracle=LEG", "built-in interestingness test (build|unsupported|unresolved)") { |v| oracle = v.to_s }
+  opt.on("--oracle-cmd=CMD", "custom test; {} is replaced by the candidate file") { |v| ocmd = v.to_s }
+  opt.on("--shrink-ints", "binary-search surviving integer literals down") { shrink = true }
+  opt.on("-o OUT", "write the reduced program to OUT (default: stdout)") { |v| outfile = v.to_s }
+  opt.on("-h", "--help", "show this help") {
+    puts "usage: spinel-reduce [--oracle build|unsupported|unresolved] [--oracle-cmd 'CMD {}'] [--shrink-ints] [-o OUT] app.rb"
+    exit(0)
+  }
+  opt.parse!(ARGV)
+  src = ARGV.length > 0 ? ARGV[0] : ""
   die("usage: spinel-reduce [options] app.rb", 2) if src.length == 0
   die("spinel-reduce: no such file: " + src, 2) if !File.exist?(src)
 
