@@ -1929,10 +1929,12 @@ else {
     Buf rpre; memset(&rpre, 0, sizeof rpre);
     #define EMIT_ARM(IS_RIGHT, TB) do { \
       if (IS_RIGHT) { if (res == TY_POLY && comp_ntype(c, right) != TY_POLY) emit_boxed(c, right, (TB)); else emit_expr(c, right, (TB)); } \
-      else { if (res == TY_POLY && lt != TY_POLY) { /* box the temp by left type */ \
-               if (lt==TY_INT) buf_printf((TB), "sp_box_int(_t%d)", t); \
+      else { if (res == TY_POLY && lt != TY_POLY) { /* box the temp by left type; a kept
+               left is the falsy operand, so a nullable scalar's sentinel must box
+               to nil, not to a (truthy) Integer/Float carrying the sentinel bits */ \
+               if (lt==TY_INT) buf_printf((TB), "sp_box_int_or_nil(_t%d)", t); \
                else if (lt==TY_STRING) buf_printf((TB), "sp_box_nullable_str(_t%d)", t); \
-               else if (lt==TY_FLOAT) buf_printf((TB), "sp_box_float(_t%d)", t); \
+               else if (lt==TY_FLOAT) buf_printf((TB), "(sp_float_is_nil(_t%d) ? sp_box_nil() : sp_box_float(_t%d))", t, t); \
                else if (lt==TY_BOOL) buf_printf((TB), "sp_box_bool(_t%d)", t); \
                else if (lt==TY_SYMBOL) buf_printf((TB), "(_t%d != (sp_sym)-1 ? sp_box_sym(_t%d) : sp_box_nil())", t, t); \
                else if (ty_is_object(lt)) buf_printf((TB), "sp_box_nullable_obj((void *)_t%d, %d)", t, ty_object_class(lt)); \

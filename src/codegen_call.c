@@ -459,6 +459,58 @@ void emit_proc_ret_unbox(Compiler *c, TyKind rty, Buf *b) {
   buf_puts(b, "("); emit_ctype(c, rty, b); buf_puts(b, ")_sp_proc_poly_ret.v.p");  /* array/hash/object */
 }
 
+/* Hoist each argument of a type-erased callable invocation into a
+   natural-typed temp (declared in g_pre), root it, and publish it boxed to
+   the _sp_proc_poly_args side-channel. The callee's signature is unknown at
+   such a call site, so a poly parameter reads its argument back from the
+   side-channel; the temp ids land in atmp so the caller can also render the
+   unboxed mrb_int-slot argument list from the same single evaluation. */
+static void hoist_poly_call_args(Compiler *c, int nargs, const int *argv, int *atmp) {
+  if (!g_needs_proc_poly_argslot) {
+    g_needs_proc_poly_argslot = 1;
+    buf_puts(&g_proc_protos, "static SP_TLS sp_RbVal _sp_proc_poly_args[16];\n");
+  }
+  /* Each argument is evaluated once into a natural-typed temp so it can be
+     published both unboxed (the mrb_int[] slot, for a concrete parameter)
+     and boxed (the side-channel, for a poly parameter). A nil/unknown arg
+     has no storable C type; it rides an mrb_int temp and boxes to nil. */
+  for (int k = 0; k < nargs; k++) {
+    TyKind at = comp_ntype(c, argv[k]);
+    int storable = ty_is_object(at) || c_type_name(at) != NULL;
+    atmp[k] = ++g_tmp;
+    /* render the value into a side buffer first: emit_expr drains the arg's
+       own prelude (e.g. a nested proc call) into g_pre, which must land
+       before -- not inside -- this temp's declaration line. */
+    Buf vb = expr_buf(c, argv[k]);
+    emit_indent(g_pre, g_indent);
+    if (storable) emit_ctype(c, at, g_pre); else buf_puts(g_pre, "mrb_int");
+    buf_printf(g_pre, " _t%d = %s;\n", atmp[k], vb.p ? vb.p : "");
+    /* Root a GC-managed temp: a later argument's evaluation, or sp_proc_call
+       itself, can allocate and collect before the callee reads the value back
+       from the (un-scanned) side-channel. Use the type-correct macro. */
+    if (at == TY_POLY) { emit_indent(g_pre, g_indent); buf_printf(g_pre, "SP_GC_ROOT_RBVAL(_t%d);\n", atmp[k]); }
+    else if (proc_slot_is_ptr(at)) { emit_indent(g_pre, g_indent); buf_printf(g_pre, "SP_GC_ROOT(_t%d);\n", atmp[k]); }
+    free(vb.p);
+  }
+  for (int k = 0; k < nargs; k++) {
+    TyKind at = comp_ntype(c, argv[k]);
+    int storable = ty_is_object(at) || c_type_name(at) != NULL;
+    char tn[24]; snprintf(tn, sizeof tn, "_t%d", atmp[k]);
+    emit_indent(g_pre, g_indent); buf_printf(g_pre, "_sp_proc_poly_args[%d] = ", k);
+    if (storable) emit_boxed_text(c, at, tn, g_pre); else buf_puts(g_pre, "sp_box_nil()");
+    buf_puts(g_pre, ";\n");
+  }
+}
+
+/* Render one hoisted argument temp into the raw mrb_int call slot. */
+static void emit_hoisted_arg_raw(Compiler *c, int node, int tmp, Buf *b) {
+  TyKind at = comp_ntype(c, node);
+  if (at == TY_POLY) buf_printf(b, "sp_poly_to_i(_t%d)", tmp);
+  else if (proc_slot_is_ptr(at)) buf_printf(b, "(mrb_int)(uintptr_t)_t%d", tmp);
+  else if (at == TY_FLOAT) buf_puts(b, "0");  /* float rides the boxed side-channel; the mrb_int slot is dead */
+  else buf_printf(b, "_t%d", tmp);
+}
+
 /* Emit the `<argc>, (mrb_int[16]){...}` argument tail of an sp_proc_call.
    A TY_POLY argument does not fit the mrb_int slot, so it is published to the
    _sp_proc_poly_args side-channel and a heap-pointer argument is laundered
@@ -483,49 +535,12 @@ void emit_proc_call_args(Compiler *c, int argc, const int *argv, Buf *b, int for
   }
   buf_printf(b, "%d, ", argc);
   if (any_poly) {
-    if (!g_needs_proc_poly_argslot) {
-      g_needs_proc_poly_argslot = 1;
-      buf_puts(&g_proc_protos, "static SP_TLS sp_RbVal _sp_proc_poly_args[16];\n");
-    }
-    /* Each argument is evaluated once into a natural-typed temp so it can be
-       published both unboxed (the mrb_int[] slot, for a concrete parameter)
-       and boxed (the side-channel, for a poly parameter). A nil/unknown arg
-       has no storable C type; it rides an mrb_int temp and boxes to nil. */
     int atmp[16];
-    for (int k = 0; k < nargs; k++) {
-      TyKind at = comp_ntype(c, argv[k]);
-      int storable = ty_is_object(at) || c_type_name(at) != NULL;
-      atmp[k] = ++g_tmp;
-      /* render the value into a side buffer first: emit_expr drains the arg's
-         own prelude (e.g. a nested proc call) into g_pre, which must land
-         before -- not inside -- this temp's declaration line. */
-      Buf vb = expr_buf(c, argv[k]);
-      emit_indent(g_pre, g_indent);
-      if (storable) emit_ctype(c, at, g_pre); else buf_puts(g_pre, "mrb_int");
-      buf_printf(g_pre, " _t%d = %s;\n", atmp[k], vb.p ? vb.p : "");
-      /* Root a GC-managed temp: a later argument's evaluation, or sp_proc_call
-         itself, can allocate and collect before the callee reads the value back
-         from the (un-scanned) side-channel. Use the type-correct macro. */
-      if (at == TY_POLY) { emit_indent(g_pre, g_indent); buf_printf(g_pre, "SP_GC_ROOT_RBVAL(_t%d);\n", atmp[k]); }
-      else if (proc_slot_is_ptr(at)) { emit_indent(g_pre, g_indent); buf_printf(g_pre, "SP_GC_ROOT(_t%d);\n", atmp[k]); }
-      free(vb.p);
-    }
-    for (int k = 0; k < nargs; k++) {
-      TyKind at = comp_ntype(c, argv[k]);
-      int storable = ty_is_object(at) || c_type_name(at) != NULL;
-      char tn[24]; snprintf(tn, sizeof tn, "_t%d", atmp[k]);
-      emit_indent(g_pre, g_indent); buf_printf(g_pre, "_sp_proc_poly_args[%d] = ", k);
-      if (storable) emit_boxed_text(c, at, tn, g_pre); else buf_puts(g_pre, "sp_box_nil()");
-      buf_puts(g_pre, ";\n");
-    }
+    hoist_poly_call_args(c, nargs, argv, atmp);
     buf_puts(b, "(mrb_int[16]){");
     for (int k = 0; k < nargs; k++) {
-      TyKind at = comp_ntype(c, argv[k]);
       if (k) buf_puts(b, ", ");
-      if (at == TY_POLY) buf_printf(b, "sp_poly_to_i(_t%d)", atmp[k]);
-      else if (proc_slot_is_ptr(at)) buf_printf(b, "(mrb_int)(uintptr_t)_t%d", atmp[k]);
-      else if (at == TY_FLOAT) buf_puts(b, "0");  /* float rides the boxed side-channel; the mrb_int slot is dead */
-      else buf_printf(b, "_t%d", atmp[k]);
+      emit_hoisted_arg_raw(c, argv[k], atmp[k], b);
     }
     if (nargs == 0) buf_puts(b, "0");  /* C99: no empty initializer list */
     buf_puts(b, "})");
@@ -4366,6 +4381,15 @@ void emit_call(Compiler *c, int id, Buf *b) {
       int t = ++g_tmp;
       emit_indent(g_pre, g_indent);
       buf_printf(g_pre, "sp_RbVal _t%d = ", t); emit_expr(c, recv, g_pre); buf_puts(g_pre, ";\n");
+      /* The callee is type-erased here, so hoist each argument once and
+         publish it boxed to the _sp_proc_poly_args side-channel (the same
+         force_poly contract as emit_proc_call_args): a poly parameter in the
+         proc body reads its argument back from there, and a hand-rolled raw
+         argument list would leave the side-channel stale (the callee then
+         reads garbage -- the optparse handler-value bug). */
+      int nargs = argc < 16 ? argc : 16;
+      int atmp[16];
+      hoist_poly_call_args(c, nargs, argv, atmp);
       /* the poly callable may be a Proc or a bound Method (different ABIs).
          Under promote the bound method is poly-signatured, so call it through
          the poly ABI and unbox the result back to the mrb_int the Proc arm
@@ -4373,24 +4397,23 @@ void emit_call(Compiler *c, int id, Buf *b) {
       int mabi_poly = g_promote_mode;
       const char *aty = mabi_poly ? "sp_RbVal" : "mrb_int";
       buf_printf(b, "(_t%d.cls_id == SP_BUILTIN_METHOD ? %s((%s (*)(void *", t, mabi_poly ? "sp_poly_to_i(" : "", aty);
-      for (int k = 0; k < argc; k++) buf_printf(b, ", %s", aty);
+      for (int k = 0; k < nargs; k++) buf_printf(b, ", %s", aty);
       buf_printf(b, "))(uintptr_t)((sp_BoundMethod *)_t%d.v.p)->fn)((void *)((sp_BoundMethod *)_t%d.v.p)->self", t, t);
-      for (int k = 0; k < argc; k++) {
+      for (int k = 0; k < nargs; k++) {
         buf_puts(b, ", ");
-        if (mabi_poly) emit_boxed(c, argv[k], b);
-        else if (proc_slot_is_ptr(comp_ntype(c, argv[k]))) { buf_puts(b, "(mrb_int)(uintptr_t)("); emit_expr(c, argv[k], b); buf_puts(b, ")"); }
-        else emit_expr(c, argv[k], b);
+        if (mabi_poly) buf_printf(b, "_sp_proc_poly_args[%d]", k);
+        else if (comp_ntype(c, argv[k]) == TY_FLOAT) buf_printf(b, "_t%d", atmp[k]);  /* raw method ABI: keep the historical value-truncating pass */
+        else emit_hoisted_arg_raw(c, argv[k], atmp[k], b);
       }
       /* the Proc publishes its result in _sp_proc_poly_ret (universal return
          ABI); evaluate for effect and unbox to the mrb_int the Method branch
          yields, keeping the ternary's two arms a single type. */
       buf_printf(b, ")%s : ((void)sp_proc_call((sp_Proc *)_t%d.v.p, %d, (mrb_int[16]){", mabi_poly ? ")" : "", t, argc);
-      for (int k = 0; k < argc; k++) {
+      for (int k = 0; k < nargs; k++) {
         if (k) buf_puts(b, ", ");
-        if (proc_slot_is_ptr(comp_ntype(c, argv[k]))) { buf_puts(b, "(mrb_int)(uintptr_t)("); emit_expr(c, argv[k], b); buf_puts(b, ")"); }
-        else emit_expr(c, argv[k], b);
+        emit_hoisted_arg_raw(c, argv[k], atmp[k], b);
       }
-      if (argc == 0) buf_puts(b, "0");  /* C99: no empty initializer list */
+      if (nargs == 0) buf_puts(b, "0");  /* C99: no empty initializer list */
       buf_puts(b, "}), sp_poly_to_i(_sp_proc_poly_ret)))");
       return;
     }
