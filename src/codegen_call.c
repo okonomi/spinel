@@ -17383,7 +17383,14 @@ else { memcpy(dir, sf, n); dir[n] = 0; } }
           else {
             const char *ctype = ffi_c_type(kind);
             buf_printf(b, "({ %s _t%d = (%s)(", ctype, tv, ctype);
-            emit_int_expr(c, argv[1], b);
+            /* An overflow-promoted integer arrives as sp_Bigint*, and casting
+               that to the target width stores the pointer's bits. Narrow it to
+               the integer it stands for, the way the ffi_func argument path
+               above already does. */
+            if (comp_ntype(c, argv[1]) == TY_BIGINT) {
+              buf_puts(b, "sp_bigint_to_int("); emit_expr(c, argv[1], b); buf_puts(b, ")");
+            }
+            else emit_int_expr(c, argv[1], b);
             buf_printf(b, "); *(%s *)((char *)(", ctype);
             TyKind bt = comp_ntype(c, argv[0]);
             if (bt == TY_POLY) { emit_expr(c, argv[0], b); buf_puts(b, ").v.p"); }

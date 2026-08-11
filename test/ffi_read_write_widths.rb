@@ -80,6 +80,31 @@ puts W.gu8(W.b)
 puts W.gi8(W.b)
 puts W.gu16(W.b)
 
+# An overflow-promoted integer reaches a writer as sp_Bigint*. It has to be
+# narrowed to the integer it stands for; casting the pointer to the target
+# width stores the pointer's own bits (and warns, which is fatal under the
+# suite's -Werror build of the generated C).
+module B
+  ffi_buffer :b, 16
+  ffi_write_u64 :s64, 0
+  ffi_read_u64  :g64, 0
+  ffi_write_u32 :s32, 8
+  ffi_read_u32  :g32, 8
+end
+
+# out of a local, and straight from the literal
+big = 18446744073709551615
+B.s64(B.b, big)
+puts B.g64(B.b)
+B.s64(B.b, 18446744073709551615)
+puts B.g64(B.b)
+
+# and computed rather than written: 2**40 + 7 keeps only its low 32 bits
+n = 1
+40.times { n = n * 2 }
+B.s32(B.b, n + 7)
+puts B.g32(B.b)
+
 # ptr keeps working alongside the widths.
 module P
   ffi_buffer   :b, 16

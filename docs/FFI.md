@@ -174,7 +174,10 @@ default width.
 
 `u64` is subject to the same caveat as every other 64-bit unsigned
 value crossing the FFI boundary: Spinel integers are `int64_t`, so a
-value above `INT64_MAX` comes back negative.
+value above `INT64_MAX` reads back negative. Writing one is the mirror
+image — the value is narrowed to 64 bits and stored, so `2**64 - 1`
+goes in and `-1` comes back out. A value too large for a narrower
+suffix is truncated to it, not rejected.
 
 Neither accessor bounds-checks against the buffer's declared size: an
 offset near the end reads or writes past it. Keep `offset + width`
