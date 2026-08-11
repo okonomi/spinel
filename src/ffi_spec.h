@@ -21,4 +21,10 @@ typedef struct {
 /* The row for `spec`, or NULL if the token is not part of the vocabulary. */
 const FfiSpecInfo *ffi_spec_lookup(const char *spec);
 
+/* The spec token an `ffi_read_*` / `ffi_write_*` width suffix names ("u8" ->
+   "uint8", "ptr" -> "ptr", ...), or NULL if the suffix names no type. Callers
+   store the returned token, so an accessor's width and signedness resolve
+   through the same table as every other FFI value. */
+const char *ffi_accessor_spec(const char *suffix);
+
 #endif /* FFI_SPEC_H */

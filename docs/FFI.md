@@ -132,12 +132,13 @@ db = SQL.read_ptr(SQL.db_out)  # the actual sqlite3 *
 
 Lifetime: static. The buffer lives for the whole program.
 
-### `ffi_read_u32 :name, <offset>` / `ffi_read_i32` / `ffi_read_ptr`
+### `ffi_read_<type> :name, <offset>` / `ffi_write_<type> :name, <offset>`
 
-Declares a field reader: `Module.name(buf)` returns the value at
-`offset` bytes into `buf`. Handy for poking into C structs when you
-only need a few fields, or for reading back what a C function wrote
-into a buffer you handed it.
+Declares a field reader or writer: `Module.name(buf)` returns the value
+at `offset` bytes into `buf`, and `Module.name(buf, val)` stores one
+there and returns it. Handy for poking into C structs when you only
+need a few fields, or for reading back what a C function wrote into a
+buffer you handed it.
 
 ```ruby
 # sqlite3_open(path, ppDb) writes the new db handle into *ppDb.
@@ -147,8 +148,28 @@ ffi_read_ptr :read_ptr, 0
 db = SQL.read_ptr(SQL.db_out)
 ```
 
-No `ffi_write_*` in the MVP — the assumption is that a C function is
-the one writing into the buffer; Ruby just reads back.
+The `<type>` suffix is one of:
+
+| suffix | C type | suffix | C type |
+| --- | --- | --- | --- |
+| `u8` | `uint8_t` | `i8` | `int8_t` |
+| `u16` | `uint16_t` | `i16` | `int16_t` |
+| `u32` | `uint32_t` | `i32` | `int32_t` |
+| `u64` | `uint64_t` | `i64` | `int64_t` |
+| `ptr` | `void *` | | |
+
+The access is exactly that width, so adjacent fields stay independent —
+reading a `u8` at offset 36 sees one byte, not the four starting there.
+Any other suffix is a compile-time error rather than a load of some
+default width.
+
+`u64` is subject to the same caveat as every other 64-bit unsigned
+value crossing the FFI boundary: Spinel integers are `int64_t`, so a
+value above `INT64_MAX` comes back negative.
+
+Neither accessor bounds-checks against the buffer's declared size: an
+offset near the end reads or writes past it. Keep `offset + width`
+within the `ffi_buffer` size yourself.
 
 ## Pointer semantics
 
@@ -192,15 +213,16 @@ yourself.
 ## Limitations
 
 The MVP covers scalars, strings, opaque pointers, integer constants,
-raw byte buffers, and simple struct-field reads. Not supported yet:
+raw byte buffers, and simple struct-field reads and writes. Not
+supported yet:
 
 - **No struct declarations.** Use `ffi_buffer` + `ffi_read_*` for the
   handful of fields you need.
 - **No callbacks / Ruby-to-C function pointers.**
 - **No variadic C functions** (`printf(...)`). Use Spinel's built-in
   `printf` if you want formatted output.
-- **No `ffi_write_*`** — can't write struct fields from Ruby. Pass a
-  buffer to a C function that writes it for you.
+- **No bounds checking on `ffi_read_*` / `ffi_write_*`.** The declared
+  offset and width are trusted; going past the buffer is undefined.
 - **Pointers can't enter polymorphic values.** Don't put a `:ptr` into
   a `poly_array` or a generic `Hash`; keep them as plain locals or
   wrap them in a class with a `ptr`-typed ivar.

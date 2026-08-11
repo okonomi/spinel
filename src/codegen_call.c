@@ -17281,8 +17281,11 @@ else { memcpy(dir, sf, n); dir[n] = 0; } }
         if (ri >= 0 && argc >= 1) {
           const char *kind = c->ffi_readers[ri].kind;
           int off = c->ffi_readers[ri].offset;
-          const char *ctype = "uint32_t";
-          if (kind && sp_streq(kind, "i32")) ctype = "int32_t";
+          /* `kind` is a spec token the declaration already resolved from its
+             width suffix, so the load is the declared width. The (mrb_int)
+             wrapper below then sign- or zero-extends it by C's own integer
+             promotion, per the token's signedness. */
+          const char *ctype = ffi_c_type(kind);
           if (argc >= 1) {
             if (kind && sp_streq(kind, "ptr")) {
               int rt3 = ++g_tmp;
@@ -17378,7 +17381,7 @@ else { memcpy(dir, sf, n); dir[n] = 0; } }
             buf_printf(b, " + %d) = _t%d; sp_box_foreign_ptr(_t%d); })", off, tv, tv);
           }
           else {
-            const char *ctype = (kind && sp_streq(kind, "i32")) ? "int32_t" : "uint32_t";
+            const char *ctype = ffi_c_type(kind);
             buf_printf(b, "({ %s _t%d = (%s)(", ctype, tv, ctype);
             emit_int_expr(c, argv[1], b);
             buf_printf(b, "); *(%s *)((char *)(", ctype);

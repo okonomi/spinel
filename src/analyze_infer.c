@@ -2467,11 +2467,7 @@ else {
       if (ffi_find_buf(c, rcmod, name) >= 0) return TY_POLY;
       /* ffi_read_*: Module.reader_name(buf) returns int or ptr */
       int ri = ffi_find_reader(c, rcmod, name);
-      if (ri >= 0) {
-        const char *kind = c->ffi_readers[ri].kind;
-        if (kind && sp_streq(kind, "ptr")) return TY_POLY;
-        return TY_INT;
-      }
+      if (ri >= 0) return ffi_spec_to_ty(c->ffi_readers[ri].kind);
       /* ffi_struct: Name_new -> ptr, Name_get_<f> -> the field's type,
          Name_set_<f> -> nil. */
       int fsi, ffi;
@@ -2481,11 +2477,7 @@ else {
       if (fsm == FFI_SM_SET) return TY_NIL;
       /* ffi_write_*: Module.writer_name(buf, val) returns the written value */
       int wi = ffi_find_writer(c, rcmod, name);
-      if (wi >= 0) {
-        const char *kind = c->ffi_writers[wi].kind;
-        if (kind && sp_streq(kind, "ptr")) return TY_POLY;
-        return TY_INT;
-      }
+      if (wi >= 0) return ffi_spec_to_ty(c->ffi_writers[wi].kind);
     }
   }
 

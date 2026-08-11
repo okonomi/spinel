@@ -336,7 +336,10 @@ typedef struct {
 
 typedef struct { char *mod; char *name; int val; } FfiConst;     /* ffi_const */
 typedef struct { char *mod; char *name; int size; } FfiBuf;      /* ffi_buffer */
-typedef struct { char *mod; char *name; int offset; char *kind; } FfiReader; /* ffi_read_* ("u32"/"i32"/"ptr") */
+/* ffi_read_* / ffi_write_*. `kind` is the spec token the declaration's width
+   suffix resolved to via ffi_accessor_spec ("u8" -> "uint8", ...), so it reads
+   back through ffi_c_type / ffi_spec_to_ty like any other FFI value. */
+typedef struct { char *mod; char *name; int offset; char *kind; } FfiReader;
 /* ffi_callback :name, [arg_specs], ret_spec -- a C function-pointer type. A
    method(:sym) / non-capturing lambda passed to an arg of this type becomes a
    compile-time trampoline that boxes the C args, calls the compiled method, and

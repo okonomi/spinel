@@ -2470,7 +2470,17 @@ void register_ffi_decls(Compiler *c) {
         if (!rname) continue;  /* non-literal name: tolerate */
         int roff = ffi_arg_int(nt, args[1]);
         if (roff < 0) roff = 0;  /* non-literal or negative offset: clamp (pre-existing) */
-        const char *kind = dname + 9;  /* "u32", "i32", "ptr" */
+        /* Resolve the width suffix to a spec token. A suffix outside the
+           vocabulary has no width to read at, so reject it here against the
+           declaration's own line -- registering it anyway left codegen to pick
+           a default load, which read every declared width as 32 bits and
+           folded the neighbouring bytes into the result. */
+        const char *kind = ffi_accessor_spec(dname + 9);
+        if (!kind) {
+          char emsg[128];
+          snprintf(emsg, sizeof emsg, "unknown `ffi_read_*` type suffix `%s`", dname + 9);
+          ffi_decl_error(c, s, emsg);
+        }
         if (c->n_ffi_readers >= c->c_ffi_readers) {
           c->c_ffi_readers = c->c_ffi_readers ? c->c_ffi_readers * 2 : 8;
           FfiReader *tmp = realloc(c->ffi_readers, sizeof(FfiReader) * (size_t)c->c_ffi_readers);
@@ -2554,7 +2564,7 @@ void register_ffi_decls(Compiler *c) {
         continue;
       }
 
-      /* ffi_write_u32/i32/ptr :name, <offset> -- symmetric to ffi_read_*:
+      /* ffi_write_<width> :name, <offset> -- symmetric to ffi_read_*:
          Module.name(buf, val) stores val at `offset` bytes into buf. */
       if (!strncmp(dname, "ffi_write_", 10)) {
         if (an < 2) continue;
@@ -2562,10 +2572,17 @@ void register_ffi_decls(Compiler *c) {
         if (!wname) continue;
         int woff = ffi_arg_int(nt, args[1]);
         if (woff < 0) woff = 0;
-        const char *kind = dname + 10;  /* "u32", "i32", "ptr" */
-        /* reject a typoed/unsupported suffix rather than silently registering
-           it and falling back to some default store at codegen. */
-        if (!sp_streq(kind, "u32") && !sp_streq(kind, "i32") && !sp_streq(kind, "ptr")) continue;
+        /* Reject a typoed/unsupported suffix rather than silently registering
+           it and falling back to some default store at codegen. Skipping the
+           registration was already loud, but only at the eventual call site and
+           in codegen's own vocabulary (`unsupported call: node 17 ...`); the
+           declaration is what is actually wrong, so name it. */
+        const char *kind = ffi_accessor_spec(dname + 10);
+        if (!kind) {
+          char emsg[128];
+          snprintf(emsg, sizeof emsg, "unknown `ffi_write_*` type suffix `%s`", dname + 10);
+          ffi_decl_error(c, s, emsg);
+        }
         if (c->n_ffi_writers >= c->c_ffi_writers) {
           c->c_ffi_writers = c->c_ffi_writers ? c->c_ffi_writers * 2 : 8;
           FfiReader *grown = realloc(c->ffi_writers, sizeof(FfiReader) * (size_t)c->c_ffi_writers);

@@ -43,9 +43,31 @@ static const FfiSpecInfo FFI_SPECS[] = {
   { "uint64",      TY_INT,         "uint64_t"        },
 };
 
+/* `ffi_read_*` / `ffi_write_*` spell their type as a short width suffix rather
+ * than a full spec token, so the accessor vocabulary is this translation onto
+ * the table above -- not a second table. A suffix with no row here is not part
+ * of the vocabulary at all and its declaration is rejected; letting one through
+ * is what made every width read as 32 bits. `u64` is deliberately present: it
+ * wraps at INT64_MAX like every other 64-bit unsigned spec does on the way into
+ * mrb_int, which is a property of mrb_int rather than of the accessors. */
+static const struct { const char *suffix; const char *spec; } FFI_ACCESSOR_SUFFIXES[] = {
+  { "u8",  "uint8"  }, { "i8",  "int8"  },
+  { "u16", "uint16" }, { "i16", "int16" },
+  { "u32", "uint32" }, { "i32", "int32" },
+  { "u64", "uint64" }, { "i64", "int64" },
+  { "ptr", "ptr"    },
+};
+
 const FfiSpecInfo *ffi_spec_lookup(const char *spec) {
   if (!spec) return NULL;
   for (unsigned i = 0; i < sizeof(FFI_SPECS) / sizeof(FFI_SPECS[0]); i++)
     if (sp_streq(FFI_SPECS[i].spec, spec)) return &FFI_SPECS[i];
+  return NULL;
+}
+
+const char *ffi_accessor_spec(const char *suffix) {
+  if (!suffix) return NULL;
+  for (unsigned i = 0; i < sizeof(FFI_ACCESSOR_SUFFIXES) / sizeof(FFI_ACCESSOR_SUFFIXES[0]); i++)
+    if (sp_streq(FFI_ACCESSOR_SUFFIXES[i].suffix, suffix)) return FFI_ACCESSOR_SUFFIXES[i].spec;
   return NULL;
 }
