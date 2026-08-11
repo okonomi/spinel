@@ -134,11 +134,20 @@ Lifetime: static. The buffer lives for the whole program.
 
 ### `ffi_read_<type> :name, <offset>` / `ffi_write_<type> :name, <offset>`
 
-Declares a field reader or writer: `Module.name(buf)` returns the value
-at `offset` bytes into `buf`, and `Module.name(buf, val)` stores one
-there and returns it. Handy for poking into C structs when you only
-need a few fields, or for reading back what a C function wrote into a
-buffer you handed it.
+Declares a field accessor. An `ffi_read_*` gives `Module.name(buf)`,
+returning the value at `offset` bytes into `buf`; an `ffi_write_*`
+gives `Module.name(buf, val)`, storing one there and returning it.
+Handy for poking into C structs when you only need a few fields, or for
+reading back what a C function wrote into a buffer you handed it.
+
+Give the reader and the writer for one field **different names**. They
+share a namespace and are not overloads on arity: a name declared as
+both resolves to the reader, so the write silently does nothing.
+
+```ruby
+ffi_read_u8  :down,     36   # not :down for both --
+ffi_write_u8 :set_down, 36   # the writer would never be reached
+```
 
 ```ruby
 # sqlite3_open(path, ppDb) writes the new db handle into *ppDb.
