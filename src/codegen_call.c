@@ -11232,9 +11232,8 @@ void emit_call(Compiler *c, int id, Buf *b) {
       int lf = comp_ntype(c, argv[0]) == TY_FLOAT;
       buf_puts(b, "(sp_Range){ .first = "); emit_expr(c, recv, b);
       buf_puts(b, ", .last = ");
-      if (lf) buf_puts(b, "(mrb_int)floor(");
-      emit_expr(c, argv[0], b);
-      if (lf) buf_puts(b, ")");
+      if (lf) { buf_puts(b, "(mrb_int)floor("); emit_expr(c, argv[0], b); buf_puts(b, ")"); }
+      else emit_int_expr(c, argv[0], b);
       buf_puts(b, ", .excl = 0 }");
       return;
     }
@@ -11245,9 +11244,8 @@ void emit_call(Compiler *c, int id, Buf *b) {
       int lf = comp_ntype(c, argv[0]) == TY_FLOAT;
       buf_puts(b, "sp_range_new_step("); emit_expr(c, recv, b);
       buf_puts(b, ", ");
-      if (lf) buf_puts(b, "(mrb_int)ceil(");
-      emit_expr(c, argv[0], b);
-      if (lf) buf_puts(b, ")");
+      if (lf) { buf_puts(b, "(mrb_int)ceil("); emit_expr(c, argv[0], b); buf_puts(b, ")"); }
+      else emit_int_expr(c, argv[0], b);
       buf_puts(b, ", 0, -1LL)");
       return;
     }
@@ -17901,7 +17899,7 @@ else { memcpy(dir, sf, n); dir[n] = 0; } }
       buf_puts(b, "sp_bigint_isqrt("); emit_expr(c, argv[0], b); buf_puts(b, ")");  /* (#2420) */
       return;
     }
-    buf_puts(b, "sp_int_sqrt("); emit_expr(c, argv[0], b); buf_puts(b, ")");
+    buf_puts(b, "sp_int_sqrt("); emit_int_expr(c, argv[0], b); buf_puts(b, ")");
     return;
   }
 

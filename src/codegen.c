@@ -277,6 +277,18 @@ void emit_int_expr(Compiler *c, int node, Buf *b) {
   emit_scalar_operand(c, node, "0", b);
 }
 
+/* Emit a node into a slot of static type `target`, unboxing a poly value on
+   the way in. The scalar emitters each own one representation; this picks the
+   one the slot wants, for the sites that learn the slot's type at run time
+   (a typed array's element slot, a builtin arg whose C parameter varies with
+   the receiver kind). A target with no scalar representation emits raw. */
+void emit_typed_expr(Compiler *c, int node, TyKind target, Buf *b) {
+  if (target == TY_INT || target == TY_BOOL) emit_int_expr(c, node, b);
+  else if (target == TY_FLOAT) emit_float_expr(c, node, b);
+  else if (target == TY_STRING) emit_str_expr(c, node, b);
+  else emit_expr(c, node, b);
+}
+
 /* Emit a node as an mrb_float. A poly value is unboxed via sp_poly_to_f; any
    other (numeric) value is plain-cast, matching the legacy `(mrb_float)(...)`. */
 void emit_float_expr(Compiler *c, int node, Buf *b) {
